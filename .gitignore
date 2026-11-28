@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Environment & Secrets
+.env
+.venv/
+venv/
+env/
+
+# Model Weights & Media Samples
+models/
+*.onnx
+*.pt
+*.bin
+*.tar.bz2
+*.zip
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.mp4
+*.mkv
+*.webm
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
