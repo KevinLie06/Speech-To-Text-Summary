@@ -1,0 +1,39 @@
+[
+  {
+    "model": "base",
+    "device": "cpu",
+    "compute_type": "int8",
+    "load_seconds": 2.21,
+    "audio_seconds": 16.68,
+    "inference_seconds": 3.93,
+    "rtf": 0.236,
+    "speed_x": 4.24,
+    "wer_percent": 23.33,
+    "samples": [
+      {
+        "audio_path": "test_audio/test_01.wav",
+        "audio_seconds": 4.66,
+        "inference_seconds": 1.88,
+        "wer_percent": 40.0,
+        "reference": "kakak perempuan saya akan menikah pada musim semi tahun depan",
+        "hypothesis": "kakak pompan saya akan menikah pada mesin semitahun depan"
+      },
+      {
+        "audio_path": "test_audio/test_02.wav",
+        "audio_seconds": 4.9,
+        "inference_seconds": 1.08,
+        "wer_percent": 0.0,
+        "reference": "aku sudah mencapai batasku",
+        "hypothesis": "aku sudah mencapai batasku"
+      },
+      {
+        "audio_path": "test_audio/test_03.wav",
+        "audio_seconds": 7.13,
+        "inference_seconds": 0.98,
+        "wer_percent": 18.75,
+        "reference": "itu tetap menjadi satu satunya lagu single mereka yang mendarat di salah satu tangga lagu tersebut",
+        "hypothesis": "itu tetap menjadi satu satunya lagu single mereka yang mendarat pisalah satu tanggal lagu tersebut"
+      }
+    ]
+  }
+]

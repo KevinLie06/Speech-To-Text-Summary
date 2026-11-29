@@ -1,0 +1,14 @@
+[
+  {
+    "audio_path": "test_audio/test_01.wav",
+    "reference": "kakak perempuan saya akan menikah pada musim semi tahun depan"
+  },
+  {
+    "audio_path": "test_audio/test_02.wav",
+    "reference": "aku sudah mencapai batasku"
+  },
+  {
+    "audio_path": "test_audio/test_03.wav",
+    "reference": "itu tetap menjadi satu satunya lagu single mereka yang mendarat di salah satu tangga lagu tersebut"
+  }
+]

@@ -1,0 +1,959 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#101827" />
+  <title>LectureAI — Smart Lecture Assistant</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --ink: #172033;
+      --muted: #69758a;
+      --line: #e5eaf2;
+      --primary: #5367e8;
+      --primary-dark: #4053d2;
+      --teal: #0e9f8a;
+      --danger: #d94d61;
+      --shadow: 0 16px 45px rgba(25,42,75,.07);
+      --radius: 20px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    }
+
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+
+    .app-shell {
+      width: calc(100% - 64px);
+      max-width: 1680px;
+      margin: 0 auto;
+      padding: 30px 0 56px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 34px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+
+    .brand-mark {
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border-radius: 14px;
+      color: white;
+      font-size: 21px;
+      font-weight: 800;
+      background: linear-gradient(135deg,#6678f2,#36b8aa);
+    }
+
+    .brand-name { font-weight: 800; font-size: 18px; }
+    .brand-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+    .system-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 13px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      background: #19b88e;
+      border-radius: 50%;
+    }
+
+    .hero { margin-bottom: 26px; }
+    .eyebrow {
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    h1 {
+      font-size: clamp(28px,4vw,42px);
+      letter-spacing: -1.5px;
+      line-height: 1.12;
+      margin: 10px 0;
+    }
+
+    .hero p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 680px;
+      line-height: 1.7;
+      font-size: 14px;
+    }
+
+    /* Layout dibuat lebih lebar */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(320px,.78fr) minmax(0,1.65fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .column {
+      display: grid;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 22px;
+      min-width: 0;
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .card-title { font-size: 16px; font-weight: 750; }
+    .card-desc {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin-top: 5px;
+    }
+
+    .step {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      background: #eef0ff;
+      color: var(--primary);
+      font-weight: 800;
+      font-size: 12px;
+    }
+
+    .dropzone {
+      display: block;
+      border: 1.5px dashed #cbd4e4;
+      border-radius: 16px;
+      background: var(--surface-soft);
+      padding: 23px 16px;
+      text-align: center;
+      transition: .2s;
+    }
+
+    .dropzone:hover {
+      border-color: var(--primary);
+      background: #f5f6ff;
+    }
+
+    .upload-icon {
+      width: 46px;
+      height: 46px;
+      display: grid;
+      place-items: center;
+      margin: 0 auto 12px;
+      border-radius: 14px;
+      background: #edf0ff;
+      color: var(--primary);
+      font-size: 22px;
+    }
+
+    .drop-main { font-size: 13px; font-weight: 700; }
+    .drop-sub { color: var(--muted); font-size: 11px; margin-top: 6px; }
+    input[type=file] { display: none; }
+
+    .file-name {
+      color: var(--primary);
+      font-size: 12px;
+      margin-top: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .btn {
+      border: 0;
+      border-radius: 12px;
+      padding: 12px 15px;
+      font-weight: 700;
+      font-size: 12px;
+      transition: .18s;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn:disabled { opacity: .48; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn-soft { background: #eef0ff; color: var(--primary); }
+    .btn-danger { background: #fff0f2; color: var(--danger); }
+    .btn-outline { border: 1px solid var(--line); background: white; color: var(--ink); }
+    .btn-full { width: 100%; margin-top: 13px; }
+
+    .mic-panel {
+      background: linear-gradient(145deg,#17243d,#263b61);
+      border-radius: 17px;
+      padding: 18px;
+      color: white;
+    }
+
+    .mic-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .mic-label { font-weight: 700; font-size: 13px; }
+    .mic-caption { color: #b8c6dc; font-size: 11px; margin-top: 5px; }
+
+    .live-tag {
+      font-size: 10px;
+      color: #9ce8d6;
+      background: rgba(33,196,157,.15);
+      padding: 6px 9px;
+      border-radius: 999px;
+    }
+
+    .mic-actions { display: flex; gap: 9px; margin-top: 18px; }
+    .mic-actions .btn { flex: 1; }
+    .mic-panel .btn-primary { background: #21b99b; color: #092b2b; }
+
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 13px;
+      min-height: 18px;
+    }
+
+    .status-indicator {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #aab4c4;
+    }
+
+    .status-indicator.active { background: #19b88e; }
+    .tips { display: grid; gap: 10px; margin-top: 18px; }
+
+    .tip {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .tip b { color: var(--ink); }
+    .editor-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 420px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      outline: none;
+      color: var(--ink);
+      background: #fbfcfe;
+      font-size: 13px;
+      line-height: 1.75;
+      margin-top: 14px;
+    }
+
+    textarea:focus {
+      border-color: #aab4ff;
+      box-shadow: 0 0 0 3px #eef0ff;
+    }
+
+    .transcript-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 10px;
+    }
+
+    .summary-placeholder {
+      border: 1px dashed #d9dfeb;
+      border-radius: 14px;
+      background: #fbfcfe;
+      padding: 28px 18px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .summary-placeholder .symbol { font-size: 26px; margin-bottom: 8px; }
+
+    .summary-content {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      line-height: 1.85;
+      color: #344057;
+    }
+
+    .summary-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+    .summary-info { color: var(--muted); font-size: 11px; margin-top: 12px; }
+    .footer { color: #9aa4b5; font-size: 11px; text-align: center; padding-top: 26px; }
+
+    .spinner {
+      width: 13px;
+      height: 13px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      display: inline-block;
+      animation: spin .7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media(max-width:850px) {
+      .workspace { grid-template-columns: 1fr; }
+      .app-shell { width: calc(100% - 36px); padding: 22px 0 40px; }
+    }
+
+    @media(max-width:520px) {
+      .app-shell { width: calc(100% - 24px); }
+      .topbar { margin-bottom: 25px; }
+      .system-pill { display: none; }
+      .card { padding: 17px; }
+      .mic-actions { flex-direction: column; }
+      .editor-toolbar { width: 100%; }
+      .editor-toolbar .btn { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">L</div>
+        <div>
+          <div class="brand-name">LectureAI</div>
+          <div class="brand-sub">Your intelligent lecture companion</div>
+        </div>
+      </div>
+      <div class="system-pill">
+        <span class="dot"></span>
+        <span id="healthText">Local AI engine</span>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow">STUDY SMARTER · LEARN DEEPER</div>
+      <h1>Turn every lecture into<br>knowledge that lasts.</h1>
+      <p>Ubah audio, video, atau penjelasan dosen secara langsung menjadi transkrip dan catatan kuliah terstruktur dengan bantuan AI.</p>
+    </section>
+
+    <section class="workspace">
+      <div class="column">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Upload lecture</div>
+              <div class="card-desc">Unggah rekaman audio atau video untuk ditranskripsikan.</div>
+            </div>
+            <div class="step">01</div>
+          </div>
+
+          <label class="dropzone" for="fileInput">
+            <div class="upload-icon">↑</div>
+            <div class="drop-main">Pilih file atau klik untuk upload</div>
+            <div class="drop-sub">MP3, WAV, M4A, MP4, MKV, WEBM dan format FFmpeg lainnya</div>
+            <div class="file-name" id="fileName">Belum ada file dipilih</div>
+          </label>
+          <input type="file" id="fileInput" accept="audio/*,video/*" />
+          <button class="btn btn-primary btn-full" id="uploadBtn">Transcribe file →</button>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Live lecture</div>
+              <div class="card-desc">Rekam penjelasan dosen langsung dari mikrofon.</div>
+            </div>
+            <div class="step">02</div>
+          </div>
+
+          <div class="mic-panel">
+            <div class="mic-top">
+              <div>
+                <div class="mic-label">Live transcription</div>
+                <div class="mic-caption">Audio diproses secara bertahap</div>
+              </div>
+              <div class="live-tag" id="liveTag">● READY</div>
+            </div>
+
+            <div class="mic-actions">
+              <button class="btn btn-primary" id="startMicBtn">● Start recording</button>
+              <button class="btn btn-danger" id="stopMicBtn" disabled>■ Stop</button>
+            </div>
+          </div>
+
+          <div class="status-line">
+            <span class="status-indicator" id="statusDot"></span>
+            <span id="status">Siap digunakan. Pilih file atau mulai rekaman.</span>
+          </div>
+
+          <div class="tips">
+            <div class="tip">✦ <span><b>Tips:</b> Gunakan mikrofon yang dekat dengan sumber suara untuk hasil lebih akurat.</span></div>
+            <div class="tip">✦ <span>Pastikan browser memiliki izin akses mikrofon.</span></div>
+          </div>
+        </article>
+      </div>
+
+      <div class="column">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Transcript workspace</div>
+              <div class="card-desc">Hasil transkripsi dapat diperiksa dan diedit sebelum diringkas.</div>
+            </div>
+            <div class="step">03</div>
+          </div>
+
+          <div class="editor-toolbar">
+            <button class="btn btn-outline" id="copyTranscriptBtn">Copy text</button>
+            <button class="btn btn-outline" id="downloadTranscriptBtn">Download .txt</button>
+            <button class="btn btn-soft" id="clearTranscriptBtn">Clear</button>
+          </div>
+
+          <textarea id="transcriptBox" placeholder="Hasil transkrip akan muncul di sini... Kamu juga bisa mengedit teksnya sebelum membuat ringkasan."></textarea>
+
+          <div class="transcript-meta">
+            <span id="wordCount">0 words</span>
+            <span id="transcriptLanguage">Language: —</span>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">AI lecture notes</div>
+              <div class="card-desc">Ubah transkrip menjadi materi belajar yang terstruktur.</div>
+            </div>
+            <div class="step">04</div>
+          </div>
+
+          <button class="btn btn-primary btn-full" id="summarizeBtn">✧ Generate AI summary</button>
+
+          <div style="margin-top:15px" id="summaryBox" class="summary-placeholder">
+            <div class="symbol">✧</div>
+            Ringkasan materi akan muncul di sini setelah kamu menekan tombol Generate AI summary.
+          </div>
+
+          <div class="summary-actions">
+            <button class="btn btn-outline" id="copySummaryBtn" disabled>Copy notes</button>
+            <button class="btn btn-outline" id="downloadSummaryBtn" disabled>Download notes</button>
+          </div>
+
+          <div class="summary-info" id="summaryInfo">Catatan akan dibuat berdasarkan isi transkrip.</div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer">LectureAI · Built to make every lecture easier to understand.</footer>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const statusEl = $("status");
+    const transcriptBox = $("transcriptBox");
+    const summaryBox = $("summaryBox");
+    const fileInput = $("fileInput");
+
+    let ws = null;
+    let audioContext = null;
+    let mediaStream = null;
+    let processor = null;
+    let sourceNode = null;
+    let gainNode = null;
+    let summaryText = "";
+    let recording = false;
+
+    function setStatus(message, active = false) {
+      statusEl.textContent = message;
+      $("statusDot").classList.toggle("active", active);
+    }
+
+    function updateWordCount() {
+      const text = transcriptBox.value.trim();
+      $("wordCount").textContent = `${text ? text.split(/\s+/).length : 0} words`;
+    }
+
+    transcriptBox.addEventListener("input", updateWordCount);
+
+    function appendTranscript(text) {
+      if (!text) return;
+      transcriptBox.value += (transcriptBox.value ? " " : "") + text.trim();
+      transcriptBox.scrollTop = transcriptBox.scrollHeight;
+      updateWordCount();
+    }
+
+    function setBusy(button, busy, label) {
+      if (busy) {
+        button.dataset.oldText = button.textContent;
+        button.innerHTML = `<span class="spinner"></span> ${label}`;
+        button.disabled = true;
+      } else {
+        button.textContent = button.dataset.oldText || label;
+        button.disabled = false;
+      }
+    }
+
+    fileInput.addEventListener("change", () => {
+      $("fileName").textContent = fileInput.files[0]?.name || "Belum ada file dipilih";
+    });
+
+    // FILE UPLOAD
+    $("uploadBtn").addEventListener("click", async () => {
+      const file = fileInput.files[0];
+      if (!file) return alert("Pilih file audio atau video terlebih dahulu.");
+
+      setBusy($("uploadBtn"), true, "Processing file...");
+      setStatus("Mengirim file ke server...", true);
+
+      try {
+        const form = new FormData();
+        form.append("file", file);
+
+        setStatus(`Mengirim ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)...`, true);
+
+        const response = await fetch("/api/transcribe-file", {
+          method: "POST",
+          body: form
+        });
+
+        const responseText = await response.text();
+        let data;
+
+        try {
+          data = responseText ? JSON.parse(responseText) : {};
+        } catch {
+          throw new Error(`Respons server tidak valid (HTTP ${response.status}).`);
+        }
+
+        if (!response.ok) {
+          throw new Error(data.error || `Request gagal (HTTP ${response.status}).`);
+        }
+
+        if (!data.transcript) {
+          throw new Error("Tidak ada teks yang dikenali dari file.");
+        }
+
+        transcriptBox.value = data.transcript;
+        updateWordCount();
+
+        $("transcriptLanguage").textContent =
+          `Language: ${data.language || "—"}`;
+
+        setStatus("Transkripsi file berhasil.", false);
+
+      } catch (error) {
+        setStatus(`Error: ${error.message}`, false);
+      } finally {
+        setBusy($("uploadBtn"), false, "Transcribe file →");
+      }
+    });
+
+    function floatToPCM16(float32) {
+      const pcm = new Int16Array(float32.length);
+
+      for (let i = 0; i < float32.length; i++) {
+        const sample = Math.max(-1, Math.min(1, float32[i]));
+        pcm[i] = sample < 0
+          ? sample * 32768
+          : sample * 32767;
+      }
+
+      return pcm;
+    }
+
+    function explainMicError(error) {
+      if (error?.name === "NotAllowedError" ||
+          error?.name === "PermissionDeniedError") {
+        return "Izin mikrofon ditolak. Izinkan Microphone melalui pengaturan situs.";
+      }
+
+      if (error?.name === "NotFoundError") {
+        return "Mikrofon tidak ditemukan.";
+      }
+
+      if (error?.name === "NotReadableError") {
+        return "Mikrofon sedang digunakan aplikasi lain.";
+      }
+
+      if (error?.name === "SecurityError") {
+        return "Browser memblokir akses mikrofon. Gunakan localhost atau HTTPS.";
+      }
+
+      return error?.message || "Gagal mengaktifkan mikrofon.";
+    }
+
+    // REALTIME RECORDING
+    async function startRecording() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Browser tidak mendukung akses mikrofon. Gunakan localhost atau HTTPS.");
+      }
+
+      const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
+
+      if (!AudioContextClass) {
+        throw new Error("Browser tidak mendukung Web Audio API.");
+      }
+
+      // AudioContext dibuat dan di-resume dari aksi klik pengguna.
+      audioContext = new AudioContextClass({ sampleRate: 16000 });
+
+      const resumePromise = audioContext.resume();
+
+      if (audioContext.sampleRate !== 16000) {
+        throw new Error(
+          `Browser menggunakan ${audioContext.sampleRate} Hz, bukan 16000 Hz.`
+        );
+      }
+
+      setStatus("Meminta izin akses mikrofon...", true);
+
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+
+      await resumePromise;
+
+      if (audioContext.state !== "running") {
+        await audioContext.resume();
+      }
+
+      if (audioContext.state !== "running") {
+        throw new Error("AudioContext tidak berhasil aktif.");
+      }
+
+      const protocol =
+        location.protocol === "https:" ? "wss:" : "ws:";
+
+      ws = new WebSocket(
+        `${protocol}//${location.host}/ws/realtime`
+      );
+
+      ws.binaryType = "arraybuffer";
+
+      ws.addEventListener("message", (event) => {
+        let message;
+
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        if (message.type === "ready") {
+          setStatus("Mikrofon aktif. Silakan mulai berbicara.", true);
+        }
+
+        else if (message.type === "segment") {
+          appendTranscript(message.text);
+        }
+
+        else if (message.type === "done") {
+          setStatus("Rekaman selesai. Transkrip siap diringkas.", false);
+          $("liveTag").textContent = "● READY";
+          $("startMicBtn").disabled = false;
+          $("stopMicBtn").disabled = true;
+        }
+
+        else if (message.type === "error") {
+          setStatus(`Realtime error: ${message.message}`, false);
+        }
+      });
+
+      const socketReady = new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          reject(new Error("Koneksi WebSocket timeout."));
+        }, 10000);
+
+        ws.addEventListener("open", () => {
+          window.clearTimeout(timeout);
+          resolve();
+        }, { once: true });
+
+        ws.addEventListener("error", () => {
+          window.clearTimeout(timeout);
+          reject(new Error("Tidak dapat terhubung ke WebSocket."));
+        }, { once: true });
+      });
+
+      await socketReady;
+
+      sourceNode = audioContext.createMediaStreamSource(mediaStream);
+      processor = audioContext.createScriptProcessor(4096, 1, 1);
+      gainNode = audioContext.createGain();
+
+      gainNode.gain.value = 0;
+
+      processor.onaudioprocess = (event) => {
+        if (!recording || !ws ||
+            ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+
+        const input = event.inputBuffer.getChannelData(0);
+        const pcm = floatToPCM16(input);
+
+        if (pcm.length) {
+          ws.send(pcm.buffer);
+        }
+      };
+
+      sourceNode.connect(processor);
+      processor.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+
+      recording = true;
+
+      $("startMicBtn").disabled = true;
+      $("stopMicBtn").disabled = false;
+      $("liveTag").textContent = "● LIVE";
+
+      setStatus("Mikrofon aktif. Silakan mulai berbicara.", true);
+    }
+
+    async function cleanupAudio() {
+      if (processor) {
+        try { processor.disconnect(); } catch {}
+        processor = null;
+      }
+
+      if (sourceNode) {
+        try { sourceNode.disconnect(); } catch {}
+        sourceNode = null;
+      }
+
+      if (gainNode) {
+        try { gainNode.disconnect(); } catch {}
+        gainNode = null;
+      }
+
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+      }
+
+      if (audioContext && audioContext.state !== "closed") {
+        try { await audioContext.close(); } catch {}
+      }
+
+      audioContext = null;
+    }
+
+    async function stopRecording() {
+      if (!recording) return;
+
+      recording = false;
+
+      if (processor) {
+        processor.onaudioprocess = null;
+      }
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send("EOF");
+      }
+
+      await cleanupAudio();
+
+      $("startMicBtn").disabled = true;
+      $("stopMicBtn").disabled = true;
+      $("liveTag").textContent = "● PROCESSING";
+
+      setStatus("Menyelesaikan audio terakhir...", true);
+    }
+
+    $("startMicBtn").addEventListener("click", async () => {
+      try {
+        $("startMicBtn").disabled = true;
+        setStatus("Menyiapkan mikrofon dan koneksi real-time...", true);
+
+        await startRecording();
+
+      } catch (error) {
+        recording = false;
+
+        await cleanupAudio();
+
+        if (ws && ws.readyState <= WebSocket.OPEN) {
+          try { ws.close(); } catch {}
+        }
+
+        ws = null;
+
+        setStatus(
+          `Gagal memulai rekaman: ${explainMicError(error)}`,
+          false
+        );
+
+        $("startMicBtn").disabled = false;
+        $("stopMicBtn").disabled = true;
+        $("liveTag").textContent = "● READY";
+      }
+    });
+
+    $("stopMicBtn").addEventListener("click", stopRecording);
+
+    // SUMMARIZATION
+    $("summarizeBtn").addEventListener("click", async () => {
+      const transcript = transcriptBox.value.trim();
+
+      if (!transcript) {
+        return alert("Belum ada transkrip untuk diringkas.");
+      }
+
+      setBusy($("summarizeBtn"), true, "Generating notes...");
+
+      summaryBox.className = "summary-placeholder";
+      summaryBox.textContent =
+        "AI sedang membaca transkrip dan menyusun catatan kuliah...";
+
+      try {
+        const response = await fetch("/api/summarize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            transcript,
+            max_sentences: 8
+          })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "Gagal membuat ringkasan.");
+        }
+
+        summaryText = data.summary || "";
+
+        summaryBox.className = "summary-content";
+        summaryBox.textContent = summaryText;
+
+        $("copySummaryBtn").disabled = !summaryText;
+        $("downloadSummaryBtn").disabled = !summaryText;
+
+        $("summaryInfo").textContent =
+          `${data.word_count || 0} kata · Provider: ${data.provider || "unknown"}`;
+
+        setStatus("AI lecture notes berhasil dibuat.", false);
+
+      } catch (error) {
+        summaryBox.className = "summary-placeholder";
+        summaryBox.textContent =
+          `Gagal membuat ringkasan: ${error.message}`;
+
+        $("summaryInfo").textContent =
+          "Periksa koneksi API dan konfigurasi OPENAI_API_KEY.";
+
+      } finally {
+        setBusy($("summarizeBtn"), false, "✧ Generate AI summary");
+      }
+    });
+
+    // COPY AND DOWNLOAD
+    $("copyTranscriptBtn").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(transcriptBox.value);
+      setStatus("Transkrip berhasil disalin.", false);
+    });
+
+    $("copySummaryBtn").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(summaryText);
+      setStatus("Catatan berhasil disalin.", false);
+    });
+
+    function downloadText(filename, text) {
+      const blob = new Blob([text], {
+        type: "text/plain;charset=utf-8"
+      });
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+
+      URL.revokeObjectURL(url);
+    }
+
+    $("downloadTranscriptBtn").addEventListener("click", () => {
+      downloadText("lecture-transcript.txt", transcriptBox.value);
+    });
+
+    $("downloadSummaryBtn").addEventListener("click", () => {
+      downloadText("lecture-notes.md", summaryText);
+    });
+
+    $("clearTranscriptBtn").addEventListener("click", () => {
+      if (!confirm("Hapus seluruh transkrip?")) return;
+
+      transcriptBox.value = "";
+      updateWordCount();
+
+      $("transcriptLanguage").textContent = "Language: —";
+      setStatus("Transkrip dibersihkan.", false);
+    });
+
+    // SERVER HEALTH
+    fetch("/health")
+      .then(response => response.json())
+      .then(data => {
+        $("healthText").textContent =
+          `${data.model} · ${data.device} · ${data.compute_type}`;
+      })
+      .catch(() => {
+        $("healthText").textContent = "Server status unavailable";
+      });
+  </script>
+</body>
+</html>
