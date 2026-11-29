@@ -1,0 +1,1 @@
+"""Backend FastAPI transkripsi kuliah (upload & real-time) dengan satu model Whisper."""
