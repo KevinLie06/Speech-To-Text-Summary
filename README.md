@@ -426,11 +426,11 @@ The following result was obtained using Faster-Whisper Base on CPU with INT8 com
 | Compute Type | INT8 |
 | Test Samples | 3 |
 | Total Audio Duration | 16.68 seconds |
-| Model Loading Time | 2.21 seconds |
-| Inference Time | 3.93 seconds |
-| RTF | 0.236 |
-| Processing Speed | 4.24x |
-| WER | 23.33% |
+| Model Loading Time | 1.8 seconds |
+| Inference Time | 4.61 seconds |
+| RTF | 0.276 |
+| Processing Speed | 3.62x |
+| WER | 26.67% |
 
 **Important:** This is a preliminary result based on only three audio samples. It should not be treated as a definitive evaluation of model accuracy. A larger and more diverse test dataset is needed for a more reliable evaluation.
 
