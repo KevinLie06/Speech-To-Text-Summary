@@ -243,6 +243,22 @@
       border-radius: 999px;
     }
 
+    .mic-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .metric {
+      background: rgba(255,255,255,.07);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .metric-label { color: #b8c6dc; font-size: 10px; }
+    .metric-value { font-size: 14px; font-weight: 750; margin-top: 3px; }
+
     .mic-actions { display: flex; gap: 9px; margin-top: 18px; }
     .mic-actions .btn { flex: 1; }
     .mic-panel .btn-primary { background: #21b99b; color: #092b2b; }
@@ -418,9 +434,24 @@
             <div class="mic-top">
               <div>
                 <div class="mic-label">Live transcription</div>
-                <div class="mic-caption">Audio diproses secara bertahap</div>
+                <div class="mic-caption" id="micCaption">Teks sementara muncul saat berbicara, lalu diperbarui</div>
               </div>
               <div class="live-tag" id="liveTag">● READY</div>
+            </div>
+
+            <div class="mic-metrics" title="Latency = waktu sejak audio terakhir dari potongan itu dikirim browser sampai teksnya tampil.">
+              <div class="metric">
+                <div class="metric-label">Latency</div>
+                <div class="metric-value" id="latencyLast">—</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">Rata-rata</div>
+                <div class="metric-value" id="latencyAvg">—</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">Inference</div>
+                <div class="metric-value" id="inferenceLast">—</div>
+              </div>
             </div>
 
             <div class="mic-actions">
@@ -428,6 +459,8 @@
               <button class="btn btn-danger" id="stopMicBtn" disabled>■ Stop</button>
             </div>
           </div>
+
+          <button class="btn btn-outline btn-full" id="downloadLatencyBtn" disabled>Download latency log (.csv)</button>
 
           <div class="status-line">
             <span class="status-indicator" id="statusDot"></span>
@@ -504,11 +537,18 @@
     let ws = null;
     let audioContext = null;
     let mediaStream = null;
-    let processor = null;
+    let processor = null; // AudioWorkletNode
     let sourceNode = null;
     let gainNode = null;
     let summaryText = "";
     let recording = false;
+
+    // Pengukuran latency: catat kapan tiap paket audio dikirim (posisi sampel
+    // kumulatif), lalu cocokkan dengan audio_end_sample dari server.
+    let sentPackets = [];
+    let totalSamplesSent = 0;
+    let latencyLog = [];
+    let partialShown = ""; // teks sementara yang sedang tampil di akhir transkrip
 
     function setStatus(message, active = false) {
       statusEl.textContent = message;
@@ -527,6 +567,79 @@
       transcriptBox.value += (transcriptBox.value ? " " : "") + text.trim();
       transcriptBox.scrollTop = transcriptBox.scrollHeight;
       updateWordCount();
+    }
+
+    // Hapus teks sementara dari akhir transkrip (jika user belum mengeditnya).
+    function stripPartial() {
+      if (partialShown && transcriptBox.value.endsWith(partialShown)) {
+        transcriptBox.value = transcriptBox.value.slice(0, -partialShown.length);
+      }
+      partialShown = "";
+    }
+
+    // Ganti teks sementara sebelumnya dengan hipotesis terbaru.
+    function showPartial(text) {
+      stripPartial();
+      if (text) {
+        partialShown = (transcriptBox.value ? " " : "") + text.trim();
+        transcriptBox.value += partialShown;
+        transcriptBox.scrollTop = transcriptBox.scrollHeight;
+      }
+      updateWordCount();
+    }
+
+    // Hasil final menggantikan teks sementara secara permanen.
+    function commitSegment(text) {
+      stripPartial();
+      appendTranscript(text);
+      updateWordCount();
+    }
+
+    function resetLatencyStats() {
+      sentPackets = [];
+      totalSamplesSent = 0;
+      latencyLog = [];
+      $("latencyLast").textContent = "—";
+      $("latencyAvg").textContent = "—";
+      $("inferenceLast").textContent = "—";
+      $("downloadLatencyBtn").disabled = true;
+    }
+
+    function packetSentAt(sampleIndex) {
+      for (const packet of sentPackets) {
+        if (packet.end >= sampleIndex) return packet.t;
+      }
+      return sentPackets.length ? sentPackets[sentPackets.length - 1].t : null;
+    }
+
+    function recordLatency(message) {
+      const sentAt = packetSentAt(message.audio_end_sample);
+      if (sentAt === null) return;
+
+      const latency = (performance.now() - sentAt) / 1000;
+      $("inferenceLast").textContent = `${Math.round(message.inference_ms)} ms`;
+
+      // Statistik hanya dari pembaruan yang benar-benar menampilkan teks.
+      if (!message.text) return;
+
+      latencyLog.push({
+        type: message.type,
+        audio_end_s: (message.audio_end_sample / 16000).toFixed(2),
+        latency_s: latency.toFixed(3),
+        server_latency_ms: message.server_latency_ms,
+        inference_ms: message.inference_ms,
+        text: message.text
+      });
+
+      const avg = latencyLog.reduce((sum, row) => sum + Number(row.latency_s), 0) / latencyLog.length;
+      $("latencyLast").textContent = `${latency.toFixed(2)} s`;
+      $("latencyAvg").textContent = `${avg.toFixed(2)} s`;
+      $("downloadLatencyBtn").disabled = false;
+
+      // Paket yang lebih lama dari audio ini tidak akan dirujuk lagi.
+      while (sentPackets.length > 1 && sentPackets[0].end < message.audio_end_sample - 16000 * 10) {
+        sentPackets.shift();
+      }
     }
 
     function setBusy(button, busy, label) {
@@ -581,6 +694,7 @@
         }
 
         transcriptBox.value = data.transcript;
+        partialShown = "";
         updateWordCount();
 
         $("transcriptLanguage").textContent =
@@ -595,6 +709,107 @@
       }
     });
 
+    // AudioWorklet berjalan di thread audio terpisah (pengganti ScriptProcessorNode
+    // yang sudah deprecated). Sampel dikumpulkan per 4096 lalu dikirim ke thread utama.
+    const PCM_WORKLET_SOURCE = `
+      class PcmCapture extends AudioWorkletProcessor {
+        constructor() {
+          super();
+          this.buffer = new Float32Array(4096);
+          this.length = 0;
+          this.port.onmessage = (event) => {
+            if (event.data === "flush") {
+              if (this.length > 0) {
+                const tail = this.buffer.slice(0, this.length);
+                this.port.postMessage(tail, [tail.buffer]);
+                this.length = 0;
+              }
+              this.port.postMessage({ flushed: true });
+            }
+          };
+        }
+
+        process(inputs) {
+          const channel = inputs[0] && inputs[0][0];
+          if (channel) {
+            let offset = 0;
+            while (offset < channel.length) {
+              const room = this.buffer.length - this.length;
+              const count = Math.min(channel.length - offset, room);
+              this.buffer.set(channel.subarray(offset, offset + count), this.length);
+              this.length += count;
+              offset += count;
+
+              if (this.length === this.buffer.length) {
+                const full = this.buffer.slice(0);
+                this.port.postMessage(full, [full.buffer]);
+                this.length = 0;
+              }
+            }
+          }
+          return true;
+        }
+      }
+
+      registerProcessor("pcm-capture", PcmCapture);
+    `;
+
+    async function loadPcmWorklet(context) {
+      if (!context.audioWorklet) {
+        throw new Error(
+          "Browser tidak mendukung AudioWorklet. Gunakan localhost/HTTPS dan browser terbaru."
+        );
+      }
+
+      const url = URL.createObjectURL(
+        new Blob([PCM_WORKLET_SOURCE], { type: "application/javascript" })
+      );
+
+      try {
+        await context.audioWorklet.addModule(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    let flushResolve = null;
+
+    function handleWorkletMessage(event) {
+      if (event.data && event.data.flushed) {
+        if (flushResolve) flushResolve();
+        return;
+      }
+
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+      const pcm = floatToPCM16(event.data);
+      if (pcm.length) {
+        ws.send(pcm.buffer);
+        totalSamplesSent += pcm.length;
+        sentPackets.push({ end: totalSamplesSent, t: performance.now() });
+      }
+    }
+
+    // Minta worklet mengirim sisa sampel (<4096) sebelum rekaman dihentikan.
+    function flushWorklet() {
+      return new Promise((resolve) => {
+        if (!processor) return resolve();
+
+        const timer = window.setTimeout(() => {
+          flushResolve = null;
+          resolve();
+        }, 500);
+
+        flushResolve = () => {
+          window.clearTimeout(timer);
+          flushResolve = null;
+          resolve();
+        };
+
+        processor.port.postMessage("flush");
+      });
+    }
+
     function floatToPCM16(float32) {
       const pcm = new Int16Array(float32.length);
 
@@ -606,6 +821,12 @@
       }
 
       return pcm;
+    }
+
+    function resetMicUI() {
+      $("startMicBtn").disabled = false;
+      $("stopMicBtn").disabled = true;
+      $("liveTag").textContent = "● READY";
     }
 
     function explainMicError(error) {
@@ -674,6 +895,9 @@
         throw new Error("AudioContext tidak berhasil aktif.");
       }
 
+      resetLatencyStats();
+      partialShown = "";
+
       const protocol =
         location.protocol === "https:" ? "wss:" : "ws:";
 
@@ -682,6 +906,38 @@
       );
 
       ws.binaryType = "arraybuffer";
+
+      const socket = ws;
+      let sessionDone = false;
+      let sessionErrored = false;
+
+      // Dipanggil saat server menutup koneksi atau koneksi terputus. Tanpa ini,
+      // UI tertahan di "LIVE"/"PROCESSING" bila pesan "done" tidak pernah datang.
+      socket.addEventListener("close", async () => {
+        // Abaikan socket lama atau socket yang sudah dibereskan oleh handler gagal-start.
+        if (ws !== socket) return;
+
+        const wasRecording = recording;
+        recording = false;
+        ws = null;
+
+        if (wasRecording) await cleanupAudio();
+        if (sessionDone) return;
+
+        // Hasil sementara yang tidak sempat difinalkan dibuang.
+        stripPartial();
+        updateWordCount();
+
+        if (!sessionErrored) {
+          setStatus(
+            wasRecording
+              ? "Koneksi real-time terputus. Rekaman dihentikan."
+              : "Koneksi terputus sebelum audio terakhir selesai diproses.",
+            false
+          );
+        }
+        resetMicUI();
+      });
 
       ws.addEventListener("message", (event) => {
         let message;
@@ -694,20 +950,32 @@
 
         if (message.type === "ready") {
           setStatus("Mikrofon aktif. Silakan mulai berbicara.", true);
+          $("micCaption").textContent = message.partial_seconds > 0
+            ? `Teks sementara tiap ~${message.partial_seconds} s, final tiap ~${message.chunk_seconds} s`
+            : `Teks final tiap ~${message.chunk_seconds} s`;
+        }
+
+        else if (message.type === "partial") {
+          showPartial(message.text);
+          recordLatency(message);
         }
 
         else if (message.type === "segment") {
-          appendTranscript(message.text);
+          commitSegment(message.text);
+          recordLatency(message);
         }
 
         else if (message.type === "done") {
+          sessionDone = true;
+          stripPartial();
+          updateWordCount();
           setStatus("Rekaman selesai. Transkrip siap diringkas.", false);
-          $("liveTag").textContent = "● READY";
-          $("startMicBtn").disabled = false;
-          $("stopMicBtn").disabled = true;
+          resetMicUI();
         }
 
         else if (message.type === "error") {
+          // Server menutup koneksi setelah error; handler "close" mereset UI.
+          sessionErrored = true;
           setStatus(`Realtime error: ${message.message}`, false);
         }
       });
@@ -730,25 +998,20 @@
 
       await socketReady;
 
+      await loadPcmWorklet(audioContext);
+
       sourceNode = audioContext.createMediaStreamSource(mediaStream);
-      processor = audioContext.createScriptProcessor(4096, 1, 1);
+      processor = new AudioWorkletNode(audioContext, "pcm-capture", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1,
+        channelCountMode: "explicit"
+      });
       gainNode = audioContext.createGain();
 
       gainNode.gain.value = 0;
 
-      processor.onaudioprocess = (event) => {
-        if (!recording || !ws ||
-            ws.readyState !== WebSocket.OPEN) {
-          return;
-        }
-
-        const input = event.inputBuffer.getChannelData(0);
-        const pcm = floatToPCM16(input);
-
-        if (pcm.length) {
-          ws.send(pcm.buffer);
-        }
-      };
+      processor.port.onmessage = handleWorkletMessage;
 
       sourceNode.connect(processor);
       processor.connect(gainNode);
@@ -765,6 +1028,7 @@
 
     async function cleanupAudio() {
       if (processor) {
+        processor.port.onmessage = null;
         try { processor.disconnect(); } catch {}
         processor = null;
       }
@@ -796,21 +1060,29 @@
 
       recording = false;
 
-      if (processor) {
-        processor.onaudioprocess = null;
-      }
+      // Kirim sisa sampel di buffer worklet dulu, baru beri sinyal EOF.
+      await flushWorklet();
 
-      if (ws && ws.readyState === WebSocket.OPEN) {
+      const canFinish = ws && ws.readyState === WebSocket.OPEN;
+      if (canFinish) {
+        // Set UI sebelum EOF: balasan "done" bisa datang saat cleanupAudio()
+        // masih berjalan, dan tidak boleh tertimpa status PROCESSING.
+        $("startMicBtn").disabled = true;
+        $("stopMicBtn").disabled = true;
+        $("liveTag").textContent = "● PROCESSING";
+        setStatus("Menyelesaikan audio terakhir...", true);
+
         ws.send("EOF");
       }
 
       await cleanupAudio();
 
-      $("startMicBtn").disabled = true;
-      $("stopMicBtn").disabled = true;
-      $("liveTag").textContent = "● PROCESSING";
-
-      setStatus("Menyelesaikan audio terakhir...", true);
+      if (!canFinish) {
+        // Koneksi sudah putus: tidak akan ada pesan "done" yang ditunggu.
+        ws = null;
+        setStatus("Koneksi real-time terputus. Audio terakhir tidak terkirim.", false);
+        resetMicUI();
+      }
     }
 
     $("startMicBtn").addEventListener("click", async () => {
@@ -930,6 +1202,16 @@
       downloadText("lecture-transcript.txt", transcriptBox.value);
     });
 
+    $("downloadLatencyBtn").addEventListener("click", () => {
+      const header = ["no", "type", "audio_end_s", "latency_s", "server_latency_ms", "inference_ms", "text"];
+      const escape = (value) => `"${String(value).replace(/"/g, '""')}"`;
+      const rows = latencyLog.map((row, index) =>
+        [index + 1, row.type, row.audio_end_s, row.latency_s,
+         row.server_latency_ms, row.inference_ms, row.text].map(escape).join(",")
+      );
+      downloadText("latency-log.csv", [header.join(","), ...rows].join("\n"));
+    });
+
     $("downloadSummaryBtn").addEventListener("click", () => {
       downloadText("lecture-notes.md", summaryText);
     });
@@ -938,6 +1220,7 @@
       if (!confirm("Hapus seluruh transkrip?")) return;
 
       transcriptBox.value = "";
+      partialShown = "";
       updateWordCount();
 
       $("transcriptLanguage").textContent = "Language: —";

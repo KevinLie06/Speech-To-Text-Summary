@@ -11,6 +11,7 @@ models/
 *.pt
 *.bin
 *.wav
+!test_audio/*.wav
 *.mp3
 *.m4a
 *.ogg
@@ -20,4 +21,4 @@ models/
 .vscode/
 .idea/
 .DS_Store
-Thumbs.db
+Thumbs.db

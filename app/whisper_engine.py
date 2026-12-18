@@ -6,11 +6,22 @@ from app.config import settings
 
 
 class FasterWhisperEngine:
-    def __init__(self) -> None:
-        self.model_name = settings.asr_model
-        self.device = settings.asr_device
-        self.compute_type = settings.asr_compute_type
-        self.language = settings.asr_language
+    def __init__(
+        self,
+        model_name: str | None = None,
+        device: str | None = None,
+        compute_type: str | None = None,
+        language: str | None = settings.asr_language,
+        cpu_threads: int | None = None,
+        realtime_vad: bool | None = None,
+    ) -> None:
+        # Semua parameter opsional; default dari .env. Benchmark memakai override.
+        self.model_name = model_name or settings.asr_model
+        self.device = device or settings.asr_device
+        self.compute_type = compute_type or settings.asr_compute_type
+        self.language = language
+        self.cpu_threads = cpu_threads or settings.asr_cpu_threads
+        self.realtime_vad = settings.realtime_vad if realtime_vad is None else realtime_vad
         self.model: WhisperModel | None = None
         self._lock = threading.Lock()
 
@@ -22,7 +33,7 @@ class FasterWhisperEngine:
             self.model_name,
             device=self.device,
             compute_type=self.compute_type,
-            cpu_threads=settings.asr_cpu_threads if self.device == "cpu" else 0,
+            cpu_threads=self.cpu_threads if self.device == "cpu" else 0,
             num_workers=1,
         )
 
@@ -49,7 +60,7 @@ class FasterWhisperEngine:
             "best_of": 1 if realtime else 3,
             "temperature": 0.0,
             "condition_on_previous_text": False if realtime else True,
-            "vad_filter": False if realtime else True,
+            "vad_filter": self.realtime_vad if realtime else True,
             "without_timestamps": True,
         }
         if initial_prompt:

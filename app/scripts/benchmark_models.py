@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 from faster_whisper import WhisperModel
 
-from app.audio_utils import media_bytes_to_float32_audio
+from app.audio_utils import media_file_to_float32_audio
 from app.config import settings
 
 try:
@@ -58,18 +58,33 @@ def compute_wer(references: list[str], hypotheses: list[str]) -> float:
 
 
 def load_manifest(path: Path) -> list[dict[str, str]]:
+    """Baca manifest JSON/CSV. Kolom `condition` opsional (default "baseline")
+    untuk mengelompokkan kondisi eksperimen (mis. clean, noise, fast_speech)."""
     if path.suffix.lower() == ".json":
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return [
-            {"audio_path": item["audio_path"], "reference": item["reference"]}
-            for item in data
-        ]
+        # utf-8-sig: terima file ber-BOM (Notepad/PowerShell di Windows).
+        rows = json.loads(path.read_text(encoding="utf-8-sig"))
+    else:
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.DictReader(handle))
 
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        return [
-            {"audio_path": row["audio_path"], "reference": row["reference"]}
-            for row in csv.DictReader(handle)
-        ]
+    return [
+        {
+            "audio_path": item["audio_path"],
+            "reference": item["reference"],
+            "condition": (item.get("condition") or "baseline").strip(),
+        }
+        for item in rows
+    ]
+
+
+def check_audio_files(samples: list[dict[str, str]]) -> None:
+    missing = [item["audio_path"] for item in samples if not Path(item["audio_path"]).is_file()]
+    if missing:
+        raise FileNotFoundError(
+            "File audio berikut tidak ditemukan (path dibaca relatif terhadap "
+            "folder tempat perintah dijalankan, biasanya root proyek):\n  - "
+            + "\n  - ".join(missing)
+        )
 
 
 def transcribe(model: WhisperModel, audio: np.ndarray, language: str | None) -> str:
@@ -108,7 +123,7 @@ def evaluate_model(
     total_audio_seconds = 0.0
     for item in samples:
         audio_path = Path(item["audio_path"])
-        audio = media_bytes_to_float32_audio(audio_path.read_bytes(), settings.sample_rate)
+        audio = media_file_to_float32_audio(audio_path, settings.sample_rate)
         duration = audio.size / settings.sample_rate
         prepared.append((item, audio, duration))
         total_audio_seconds += duration
@@ -177,6 +192,8 @@ def main():
     samples = load_manifest(args.manifest)
     if not samples:
         raise ValueError("Manifest kosong.")
+
+    check_audio_files(samples)
 
     results = [
         evaluate_model(

@@ -30,30 +30,49 @@ Aturan wajib:
 """
 
 
-def _split_text(text: str, max_chars: int) -> list[str]:
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+def _pack(pieces: list[str], max_chars: int, separator: str) -> list[str]:
+    """Gabungkan potongan berurutan selama panjangnya tidak melebihi max_chars."""
     chunks: list[str] = []
     current = ""
-
-    for paragraph in paragraphs:
-        if len(paragraph) > max_chars:
+    for piece in pieces:
+        candidate = f"{current}{separator}{piece}" if current else piece
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
             if current:
                 chunks.append(current)
-                current = ""
-            for start in range(0, len(paragraph), max_chars):
-                chunks.append(paragraph[start:start + max_chars])
-            continue
-
-        candidate = f"{current}\n\n{paragraph}".strip()
-        if len(candidate) > max_chars and current:
-            chunks.append(current)
-            current = paragraph
-        else:
-            current = candidate
-
+            current = piece
     if current:
         chunks.append(current)
     return chunks
+
+
+def _split_long(text: str, max_chars: int) -> list[str]:
+    """Pecah teks panjang di batas kalimat, lalu kata; potong paksa hanya sebagai upaya terakhir."""
+    if len(text) <= max_chars:
+        return [text]
+
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text) if s]
+    if len(sentences) > 1:
+        parts = [part for s in sentences for part in _split_long(s, max_chars)]
+        return _pack(parts, max_chars, " ")
+
+    words = text.split()
+    if len(words) > 1:
+        parts = [part for w in words for part in _split_long(w, max_chars)]
+        return _pack(parts, max_chars, " ")
+
+    return [text[i:i + max_chars] for i in range(0, len(text), max_chars)]
+
+
+def _split_text(text: str, max_chars: int) -> list[str]:
+    paragraphs = [
+        re.sub(r"\s+", " ", p).strip()
+        for p in re.split(r"\n\s*\n", text)
+        if p.strip()
+    ]
+    pieces = [part for p in paragraphs for part in _split_long(p, max_chars)]
+    return _pack(pieces, max_chars, "\n\n")
 
 
 def _fallback_extractive_summary(transcript: str, max_sentences: int = 8) -> list[str]:
@@ -112,7 +131,8 @@ def summarize_transcript(transcript: str, max_sentences: int = 8) -> dict:
         }
 
     client = OpenAI(api_key=settings.openai_api_key)
-    chunks = _split_text(cleaned, settings.summary_max_chars_per_chunk)
+    # Pakai teks asli (bukan `cleaned`) agar batas paragraf tetap terbaca.
+    chunks = _split_text(transcript.strip(), settings.summary_max_chars_per_chunk)
 
     if len(chunks) > settings.summary_max_chunks:
         raise ValueError(

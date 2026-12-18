@@ -36,6 +36,7 @@ Speech-To-Text-Summary/
 │   ├── main.py
 │   ├── config.py
 │   ├── routes.py
+│   ├── realtime.py
 │   ├── audio_utils.py
 │   ├── whisper_engine.py
 │   ├── summarizer.py
@@ -44,7 +45,9 @@ Speech-To-Text-Summary/
 │   │   └── index.html
 │   │
 │   └── scripts/
-│       └── benchmark_models.py
+│       ├── benchmark_models.py
+│       ├── benchmark_realtime.py
+│       └── make_noisy_audio.py
 │
 ├── test_audio/
 │   ├── test_01.wav
@@ -153,16 +156,10 @@ Upgrade pip:
 python -m pip install --upgrade pip
 ```
 
-Install the required packages:
+Install all required packages (including `jiwer` for WER evaluation):
 
 ```bash
-python -m pip install numpy faster-whisper fastapi "uvicorn[standard]" python-multipart openai python-dotenv
-```
-
-For WER evaluation, install:
-
-```bash
-python -m pip install jiwer
+python -m pip install -r requirements.txt
 ```
 
 ## Configuration
@@ -199,8 +196,10 @@ ASR_CPU_THREADS=4
 SAMPLE_RATE=16000
 
 # Real-Time Configuration
-REALTIME_CHUNK_SECONDS=2.5
+REALTIME_CHUNK_SECONDS=4.0
 REALTIME_OVERLAP_SECONDS=0.4
+REALTIME_PARTIAL_SECONDS=1.5
+REALTIME_VAD=true
 
 # Upload Configuration
 MAX_UPLOAD_MB=500
@@ -224,8 +223,10 @@ SUMMARY_MAX_CHUNKS=12
 | `ASR_LANGUAGE` | Recognition language | `id` |
 | `ASR_CPU_THREADS` | CPU threads used by the model | `4` |
 | `SAMPLE_RATE` | Audio sample rate | `16000` |
-| `REALTIME_CHUNK_SECONDS` | Duration of each real-time audio chunk | `2.5` |
+| `REALTIME_CHUNK_SECONDS` | Duration of each final real-time window | `4.0` |
 | `REALTIME_OVERLAP_SECONDS` | Overlap between audio chunks | `0.4` |
+| `REALTIME_PARTIAL_SECONDS` | Interval of partial (interim) results between final results; `0` disables | `1.5` |
+| `REALTIME_VAD` | Silero VAD in the real-time path to suppress hallucinations on silence | `true` |
 | `MAX_UPLOAD_MB` | Maximum upload size in MB | `500` |
 | `OPENAI_API_KEY` | OpenAI API key | Optional |
 | `OPENAI_MODEL` | OpenAI summarization model | `gpt-4.1-mini` |
@@ -316,6 +317,8 @@ The reference transcript must accurately represent what was actually spoken in t
 
 Audio paths are interpreted relative to the directory from which the benchmark command is executed (normally the project root).
 
+The `test_audio/` folder is not created automatically. Put your own `.wav` files there (or change the paths in the manifest). `.gitignore` ignores audio files by default but keeps `test_audio/*.wav` trackable. If a file in the manifest is missing, the benchmark stops and lists which ones.
+
 ### 2. Run the Benchmark
 
 Evaluate the Base model:
@@ -335,6 +338,29 @@ The benchmark results will be saved automatically as:
 ```text
 app/scripts/benchmark_result.json
 ```
+
+### Real-Time Pipeline Benchmark
+
+`benchmark_models.py` evaluates file mode (beam 3, whole file at once). To evaluate what users actually see during live transcription, use `benchmark_realtime.py`. It runs the same `RealtimeTranscriber` as `/ws/realtime` (4096-sample packets, windows, partial results, overlap removal) and reports WER, CER, substitutions/deletions/insertions, RTF, latency (mean/p50/p95) of final and partial results, and the most frequent errors.
+
+```powershell
+python -m app.scripts.benchmark_realtime --manifest app/scripts/test_manifest.json
+python -m app.scripts.benchmark_realtime --manifest app/scripts/test_manifest.json --chunk-seconds 2.5 --partial-seconds 0 --no-vad
+```
+
+Latency is simulated with a virtual clock of a single-threaded server: a packet is processed after it arrives and after the previous inference finishes, and latency = time the result is ready − time its last audio arrived. Network and browser capture buffering (~256 ms) are not included.
+
+**Experimental conditions.** Add an optional `condition` field to each manifest entry (default `baseline`), e.g. `clean`, `noise`, `fast_speech`, `different_speaker`. Results are grouped per condition. To create a background-noise condition from your clean recordings:
+
+```powershell
+python -m app.scripts.make_noisy_audio --manifest app/scripts/test_manifest.json --snr 20 10 5
+python -m app.scripts.make_noisy_audio --manifest app/scripts/test_manifest.json --snr 10 --noise-file noise/classroom.wav
+python -m app.scripts.benchmark_realtime --manifest app/scripts/test_manifest_with_noise.json
+```
+
+**Choosing chunk size.** Whisper pads every call to a 30-second window, so each call costs roughly the same regardless of chunk length (~1.8–2.5 s for `base` on a 4-core Ryzen 3 5300U). With short chunks the server falls behind (RTF > 1), latency grows over time, and accuracy drops. Re-run the benchmark on your own hardware before changing the defaults.
+
+**Live latency log.** During live transcription the UI shows the latest and average latency and inference time. Use *Download latency log (.csv)* after a session (e.g. during user testing) to keep the measurements as evidence.
 
 ### 3. Evaluation Metrics
 
@@ -420,6 +446,8 @@ Check that `OPENAI_API_KEY` is correctly configured in your `.env` file and that
 - The default configuration uses CPU and INT8 computation.
 - The first model initialization may take additional time.
 - Real-time transcription performance depends on CPU capability, chunk size, and audio conditions.
+- Uploaded files are streamed to a temporary file and decoded by FFmpeg from disk (the temporary file is deleted afterwards), so large files and MP4/M4A/MOV files whose metadata is stored at the end of the file are supported.
+- Microphone capture uses an `AudioWorklet`, which requires a modern browser and `localhost` or HTTPS.
 - WER evaluation requires accurate reference transcripts.
 - Real-time WER and file-based WER should be evaluated separately because their transcription pipelines and decoding configurations differ.
 
