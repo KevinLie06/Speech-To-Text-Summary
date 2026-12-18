@@ -1,4 +1,4 @@
-# Speech-To-Text-Summary
+﻿# Speech-To-Text-Summary
 
 A web-based Speech-to-Text and AI Summarization application designed to help students convert lectures, audio recordings, and video files into readable text and structured study notes.
 
@@ -6,12 +6,12 @@ The application supports audio/video transcription, real-time microphone transcr
 
 ## Features
 
-- **Audio & Video Transcription** — Upload audio or video files and convert speech into text.
-- **Real-Time Speech Recognition** — Transcribe speech directly from your microphone.
-- **AI-Powered Summarization** — Convert long transcripts into concise summaries and key points.
-- **Indonesian Language Support** — Configured for Indonesian speech recognition by default.
-- **Transcript Management** — View, copy, and download transcription results.
-- **Performance Benchmarking** — Evaluate speech recognition performance using Word Error Rate (WER), inference time, and Real-Time Factor (RTF).
+- **Audio & Video Transcription** â€” Upload audio or video files and convert speech into text.
+- **Real-Time Speech Recognition** â€” Transcribe speech directly from your microphone.
+- **AI-Powered Summarization** â€” Convert long transcripts into concise summaries and key points.
+- **Indonesian Language Support** â€” Configured for Indonesian speech recognition by default.
+- **Transcript Management** â€” View, copy, and download transcription results.
+- **Performance Benchmarking** â€” Evaluate speech recognition performance using Word Error Rate (WER), inference time, and Real-Time Factor (RTF).
 
 ## Tech Stack
 
@@ -22,7 +22,7 @@ The application supports audio/video transcription, real-time microphone transcr
 | ASR Model | Whisper Base (default) |
 | Real-Time Communication | WebSocket |
 | Audio Processing | FFmpeg, NumPy |
-| AI Summarization | OpenAI API |
+| AI Summarization | Gemini API or OpenAI API (text only; optional) |
 | Frontend | HTML, CSS, JavaScript |
 | Evaluation | WER, RTF, Inference Time |
 
@@ -30,33 +30,33 @@ The application supports audio/video transcription, real-time microphone transcr
 
 ```text
 Speech-To-Text-Summary/
-│
-├── app/
-│   ├── __init__.py
-│   ├── main.py
-│   ├── config.py
-│   ├── routes.py
-│   ├── realtime.py
-│   ├── audio_utils.py
-│   ├── whisper_engine.py
-│   ├── summarizer.py
-│   │
-│   ├── static/
-│   │   └── index.html
-│   │
-│   └── scripts/
-│       ├── benchmark_models.py
-│       ├── benchmark_realtime.py
-│       └── make_noisy_audio.py
-│
-├── test_audio/
-│   ├── test_01.wav
-│   ├── test_02.wav
-│   └── test_03.wav
-│
-├── .env.example
-├── .gitignore
-└── README.md
+â”‚
+â”œâ”€â”€ app/
+â”‚   â”œâ”€â”€ __init__.py
+â”‚   â”œâ”€â”€ main.py
+â”‚   â”œâ”€â”€ config.py
+â”‚   â”œâ”€â”€ routes.py
+â”‚   â”œâ”€â”€ realtime.py
+â”‚   â”œâ”€â”€ audio_utils.py
+â”‚   â”œâ”€â”€ whisper_engine.py
+â”‚   â”œâ”€â”€ summarizer.py
+â”‚   â”‚
+â”‚   â”œâ”€â”€ static/
+â”‚   â”‚   â””â”€â”€ index.html
+â”‚   â”‚
+â”‚   â””â”€â”€ scripts/
+â”‚       â”œâ”€â”€ benchmark_models.py
+â”‚       â”œâ”€â”€ benchmark_realtime.py
+â”‚       â””â”€â”€ make_noisy_audio.py
+â”‚
+â”œâ”€â”€ test_audio/
+â”‚   â”œâ”€â”€ test_01.wav
+â”‚   â”œâ”€â”€ test_02.wav
+â”‚   â””â”€â”€ test_03.wav
+â”‚
+â”œâ”€â”€ .env.example
+â”œâ”€â”€ .gitignore
+â””â”€â”€ README.md
 ```
 
 *The structure above describes the main application files. Additional files may be present depending on the repository version.*
@@ -69,7 +69,7 @@ Before installing the project, make sure you have:
 - Git
 - FFmpeg
 - Internet connection for downloading the Whisper model and installing dependencies
-- OpenAI API key (optional, required for OpenAI-powered summarization)
+- Gemini or OpenAI API key (optional, only for AI-generated summaries; speech recognition always runs locally)
 
 ### 1. Install FFmpeg
 
@@ -204,7 +204,11 @@ REALTIME_VAD=true
 # Upload Configuration
 MAX_UPLOAD_MB=500
 
-# OpenAI Configuration
+# Summarization provider: auto | gemini | openai | extractive
+SUMMARY_PROVIDER=auto
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_REASONING_EFFORT=low
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-4.1-mini
 
@@ -228,12 +232,16 @@ SUMMARY_MAX_CHUNKS=12
 | `REALTIME_PARTIAL_SECONDS` | Interval of partial (interim) results between final results; `0` disables | `1.5` |
 | `REALTIME_VAD` | Silero VAD in the real-time path to suppress hallucinations on silence | `true` |
 | `MAX_UPLOAD_MB` | Maximum upload size in MB | `500` |
+| `SUMMARY_PROVIDER` | `auto` uses Gemini if `GEMINI_API_KEY` is set, then OpenAI, then the local extractive summary | `auto` |
+| `GEMINI_API_KEY` | Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) | Optional |
+| `GEMINI_MODEL` | Gemini summarization model | `gemini-3.5-flash-lite` |
+| `GEMINI_REASONING_EFFORT` | Gemini thinking level: `none`, `minimal`, `low`, `medium`, `high`, or empty for the model default (`none` only for 2.5 models) | `low` |
 | `OPENAI_API_KEY` | OpenAI API key | Optional |
 | `OPENAI_MODEL` | OpenAI summarization model | `gpt-4.1-mini` |
 | `SUMMARY_MAX_CHARS_PER_CHUNK` | Maximum transcript characters per chunk | `14000` |
 | `SUMMARY_MAX_CHUNKS` | Maximum summarization chunks | `12` |
 
-**Note:** If `OPENAI_API_KEY` is not configured, the application can use its fallback extractive summarization method. AI-powered summarization through OpenAI requires a valid API key.
+**Note:** If no API key is configured, the application uses its fallback extractive summarization method. Gemini is called through its [OpenAI-compatible endpoint](https://ai.google.dev/gemini-api/docs/openai) with the existing `openai` package. Only the transcript text is sent to the summarization API; audio never leaves the machine. Restart the server after changing `.env`.
 
 Never commit your `.env` file or expose your API key publicly.
 
@@ -351,7 +359,7 @@ Live transcription uses a light model (`ASR_MODEL=base`) so text appears while t
 | `REFINE_MODELS` | Models the user may choose (allow-list) | `small,large-v3-turbo` |
 | `REFINE_MAX_RECORDINGS` | Number of recent recordings kept for refinement | `5` |
 
-Refinement runs one job at a time on the same CPU, so it slows down a live session that starts meanwhile; starting a new recording cancels a running refinement. On a 4-core Ryzen 3 5300U, `small` took about 2.2× the audio duration and `large-v3-turbo` about 12×. Recordings are deleted when the server stops. The accuracy of the second pass equals file mode, so measure it with `benchmark_models.py --models small`.
+Refinement runs one job at a time on the same CPU, so it slows down a live session that starts meanwhile; starting a new recording cancels a running refinement. On a 4-core Ryzen 3 5300U, `small` took about 2.2Ã— the audio duration and `large-v3-turbo` about 12Ã—. Recordings are deleted when the server stops. The accuracy of the second pass equals file mode, so measure it with `benchmark_models.py --models small`.
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -368,7 +376,7 @@ python -m app.scripts.benchmark_realtime --manifest app/scripts/test_manifest.js
 python -m app.scripts.benchmark_realtime --manifest app/scripts/test_manifest.json --chunk-seconds 2.5 --partial-seconds 0 --no-vad
 ```
 
-Latency is simulated with a virtual clock of a single-threaded server: a packet is processed after it arrives and after the previous inference finishes, and latency = time the result is ready − time its last audio arrived. Network and browser capture buffering (~256 ms) are not included.
+Latency is simulated with a virtual clock of a single-threaded server: a packet is processed after it arrives and after the previous inference finishes, and latency = time the result is ready âˆ’ time its last audio arrived. Network and browser capture buffering (~256 ms) are not included.
 
 **Experimental conditions.** Add an optional `condition` field to each manifest entry (default `baseline`), e.g. `clean`, `noise`, `fast_speech`, `different_speaker`. Results are grouped per condition. To create a background-noise condition from your clean recordings:
 
@@ -378,7 +386,7 @@ python -m app.scripts.make_noisy_audio --manifest app/scripts/test_manifest.json
 python -m app.scripts.benchmark_realtime --manifest app/scripts/test_manifest_with_noise.json
 ```
 
-**Choosing chunk size.** Whisper pads every call to a 30-second window, so each call costs roughly the same regardless of chunk length (~1.8–2.5 s for `base` on a 4-core Ryzen 3 5300U). With short chunks the server falls behind (RTF > 1), latency grows over time, and accuracy drops. Re-run the benchmark on your own hardware before changing the defaults.
+**Choosing chunk size.** Whisper pads every call to a 30-second window, so each call costs roughly the same regardless of chunk length (~1.8â€“2.5 s for `base` on a 4-core Ryzen 3 5300U). With short chunks the server falls behind (RTF > 1), latency grows over time, and accuracy drops. Re-run the benchmark on your own hardware before changing the defaults.
 
 **Live latency log.** During live transcription the UI shows the latest and average latency and inference time. Use *Download latency log (.csv)* after a session (e.g. during user testing) to keep the measurements as evidence.
 
@@ -396,7 +404,7 @@ python -m app.scripts.benchmark_realtime --manifest app/scripts/test_manifest_wi
 
 ```text
 WER = (Substitutions + Deletions + Insertions)
-      / Total Reference Words × 100%
+      / Total Reference Words Ã— 100%
 ```
 
 **RTF Formula:**
@@ -457,9 +465,12 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 
 Make sure you have an active internet connection during the first model download. Also ensure that your machine has sufficient memory and storage.
 
-### OpenAI Summarization Not Working
+### AI Summarization Not Working
 
-Check that `OPENAI_API_KEY` is correctly configured in your `.env` file and that the API key is valid.
+- Restart the server after editing `.env`; settings are read only at startup.
+- Check that `GEMINI_API_KEY` or `OPENAI_API_KEY` is set and valid. The summary info line shows the provider that was used.
+- `429 ... no credits remaining` from OpenAI means the API account has no balance (API billing is separate from ChatGPT subscriptions). Add credits or use Gemini.
+- If Gemini returns 404 (`model ... is no longer available to new users`), set `GEMINI_MODEL` to a current model such as `gemini-3.5-flash-lite`. A 503 `high demand` error is temporary; retry later or pick another model.
 
 ## Notes
 
@@ -484,7 +495,7 @@ Check that `OPENAI_API_KEY` is correctly configured in your `.env` file and that
 
 **Yohanes Kevin Lie**
 
-Computer Science — Intelligent Systems
+Computer Science â€” Intelligent Systems
 
 GitHub: [KevinLie06](https://github.com/KevinLie06)
 

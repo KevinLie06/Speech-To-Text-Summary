@@ -43,6 +43,21 @@ class Settings:
 
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "500"))
 
+    # Penyedia ringkasan: auto | gemini | openai | extractive.
+    # auto = Gemini bila GEMINI_API_KEY ada, lalu OpenAI, lalu ekstraktif lokal.
+    summary_provider: str = os.getenv("SUMMARY_PROVIDER", "auto").strip().lower()
+
+    gemini_api_key: str | None = os.getenv("GEMINI_API_KEY") or None
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    # Batas waktu per panggilan; model yang sedang ramai bisa menggantung lama.
+    summary_timeout_seconds: float = float(os.getenv("SUMMARY_TIMEOUT_SECONDS", "120"))
+    gemini_base_url: str = os.getenv(
+        "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"
+    )
+    # Tingkat "thinking" Gemini (lihat dokumentasi OpenAI compatibility): none|minimal|low|medium|high.
+    # Kosongkan untuk default model. "none" hanya didukung model 2.5.
+    gemini_reasoning_effort: str | None = os.getenv("GEMINI_REASONING_EFFORT", "low").strip() or None
+
     openai_api_key: str | None = os.getenv("OPENAI_API_KEY") or None
     openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
     summary_max_chars_per_chunk: int = int(os.getenv("SUMMARY_MAX_CHARS_PER_CHUNK", "14000"))

@@ -1,32 +1,27 @@
 import re
 from collections import Counter
+from typing import Callable
+
 from openai import OpenAI
 
 from app.config import settings
 
 
+# Prompt ringkasan. Ubah teks ini untuk mengganti gaya hasil ringkasan.
 SYSTEM_PROMPT = """
-Anda adalah asisten akademik yang ahli menyusun catatan perkuliahan.
-Tugas Anda adalah mengubah transkrip dosen menjadi catatan belajar yang akurat,
-terstruktur, mudah dipahami, dan tetap setia pada isi transkrip.
+Anda adalah asisten yang meringkas transkrip.
+Tulis SATU ringkasan singkat dari transkrip yang diberikan.
 
-Aturan wajib:
-1. Jangan menambahkan fakta, definisi, rumus, angka, nama, atau contoh yang tidak
-   didukung transkrip. Jika bagian tidak jelas, tandai sebagai "perlu diverifikasi".
-2. Perbaiki pengulangan lisan dan tata bahasa seperlunya tanpa mengubah makna.
-3. Pertahankan istilah teknis, nama orang, istilah bahasa Inggris, angka, dan rumus.
-4. Jangan menghilangkan penjelasan penting hanya demi membuat ringkasan pendek.
-5. Gunakan Bahasa Indonesia yang natural. Pertahankan istilah teknis dalam bahasa aslinya.
-6. Buat hasil dalam Markdown dengan struktur:
-   # Judul Materi
-   ## Gambaran Umum
-   ## Pembahasan per Topik
-   ## Konsep dan Istilah Penting
-   ## Contoh atau Studi Kasus (jika ada di transkrip)
-   ## Kesimpulan
-   ## Hal yang Perlu Diingat untuk Ujian
-7. Jika transkrip tidak membahas salah satu bagian, jangan mengarang bagian tersebut.
-8. Gunakan bullet points untuk rincian, dan paragraf untuk penjelasan konsep.
+Aturan:
+1. Panjang ringkasan 1 paragraf (3-5 kalimat). Untuk transkrip yang panjang, boleh
+   sampai 3 paragraf pendek.
+2. Tulis sebagai teks biasa: tanpa judul, tanpa heading, tanpa bullet point, dan
+   tanpa format Markdown (tanpa tanda #, *, atau -).
+3. Sampaikan inti isi transkrip dengan kalimat sendiri. Jangan mengulang isi
+   kalimat per kalimat.
+4. Jangan menambahkan fakta, angka, nama, atau kesimpulan yang tidak ada di transkrip.
+5. Pertahankan istilah teknis, nama, dan angka penting apa adanya.
+6. Gunakan Bahasa Indonesia yang natural.
 """
 
 
@@ -104,6 +99,84 @@ def _fallback_extractive_summary(transcript: str, max_sentences: int = 8) -> lis
     return [item[2] for item in sorted(selected, key=lambda item: item[1])]
 
 
+def resolve_provider() -> str:
+    """Tentukan penyedia ringkasan dari SUMMARY_PROVIDER dan key yang tersedia."""
+    choice = settings.summary_provider
+    if choice == "gemini":
+        if not settings.gemini_api_key:
+            raise ValueError("SUMMARY_PROVIDER=gemini tetapi GEMINI_API_KEY kosong.")
+        return "gemini"
+    if choice == "openai":
+        if not settings.openai_api_key:
+            raise ValueError("SUMMARY_PROVIDER=openai tetapi OPENAI_API_KEY kosong.")
+        return "openai"
+    if choice == "extractive":
+        return "extractive"
+    if choice != "auto":
+        raise ValueError(
+            f"SUMMARY_PROVIDER '{choice}' tidak dikenal. Pilihan: auto, gemini, openai, extractive."
+        )
+    if settings.gemini_api_key:
+        return "gemini"
+    if settings.openai_api_key:
+        return "openai"
+    return "extractive"
+
+
+GenerateFn = Callable[[str, str, int], str]
+
+
+def _generator_for(provider: str) -> tuple[GenerateFn, str]:
+    """Kembalikan fungsi generate(instructions, text, max_output_tokens) -> str."""
+    if provider == "gemini":
+        # Gemini lewat endpoint yang kompatibel dengan OpenAI (Chat Completions).
+        client = OpenAI(
+            api_key=settings.gemini_api_key,
+            base_url=settings.gemini_base_url,
+            timeout=settings.summary_timeout_seconds,
+            max_retries=2,  # 503 "high demand" biasanya sementara
+        )
+        model = settings.gemini_model
+
+        def generate(instructions: str, text: str, max_output_tokens: int) -> str:
+            extra = {}
+            if settings.gemini_reasoning_effort:
+                extra["reasoning_effort"] = settings.gemini_reasoning_effort
+            response = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": text},
+                ],
+                # Token "thinking" ikut dihitung; beri ruang tambahan agar jawaban tidak terpotong.
+                max_tokens=max_output_tokens + 2048,
+                **extra,
+            )
+            choice = response.choices[0]
+            content = (choice.message.content or "").strip()
+            if not content:
+                raise RuntimeError(
+                    f"Gemini tidak mengembalikan teks (finish_reason={choice.finish_reason})."
+                )
+            return content
+
+        return generate, model
+
+    client = OpenAI(api_key=settings.openai_api_key, timeout=settings.summary_timeout_seconds)
+    model = settings.openai_model
+
+    def generate(instructions: str, text: str, max_output_tokens: int) -> str:
+        response = client.responses.create(
+            model=model,
+            instructions=instructions,
+            input=text,
+            max_output_tokens=max_output_tokens,
+        )
+        return response.output_text.strip()
+
+    return generate, model
+
+
 def summarize_transcript(transcript: str, max_sentences: int = 8) -> dict:
     cleaned = re.sub(r"\s+", " ", (transcript or "")).strip()
     if not cleaned:
@@ -116,13 +189,15 @@ def summarize_transcript(transcript: str, max_sentences: int = 8) -> dict:
 
     word_count = len(cleaned.split())
 
-    # Without an API key, use a transparent extractive fallback.
-    if not settings.openai_api_key:
+    provider = resolve_provider()
+
+    # Tanpa API key, pakai ringkasan ekstraktif lokal yang transparan.
+    if provider == "extractive":
         bullets = _fallback_extractive_summary(cleaned, max_sentences)
         return {
             "summary": (
-                "OPENAI_API_KEY belum diatur. Ini adalah ringkasan ekstraktif sederhana, "
-                "bukan ringkasan generatif setara GPT.\n\n"
+                "API key ringkasan (GEMINI_API_KEY / OPENAI_API_KEY) belum diatur. "
+                "Ini adalah ringkasan ekstraktif sederhana, bukan ringkasan generatif.\n\n"
                 + "\n".join(f"- {item}" for item in bullets)
             ),
             "bullet_points": bullets,
@@ -130,7 +205,7 @@ def summarize_transcript(transcript: str, max_sentences: int = 8) -> dict:
             "provider": "extractive_fallback",
         }
 
-    client = OpenAI(api_key=settings.openai_api_key)
+    generate, model_name = _generator_for(provider)
     # Pakai teks asli (bukan `cleaned`) agar batas paragraf tetap terbaca.
     chunks = _split_text(transcript.strip(), settings.summary_max_chars_per_chunk)
 
@@ -141,42 +216,31 @@ def summarize_transcript(transcript: str, max_sentences: int = 8) -> dict:
         )
 
     if len(chunks) == 1:
-        response = client.responses.create(
-            model=settings.openai_model,
-            instructions=SYSTEM_PROMPT,
-            input=chunks[0],
-            max_output_tokens=3000,
-        )
-        summary = response.output_text.strip()
+        summary = generate(SYSTEM_PROMPT, chunks[0], 1000)
     else:
-        notes = []
+        # Transkrip panjang: ringkas per bagian, lalu gabungkan jadi satu ringkasan.
+        partials = []
         for index, chunk in enumerate(chunks, start=1):
-            response = client.responses.create(
-                model=settings.openai_model,
-                instructions=(
-                    "Buat catatan inti yang lengkap dan faktual dari bagian transkrip "
-                    f"{index}/{len(chunks)}. Pertahankan istilah, angka, rumus, contoh, "
-                    "dan hubungan sebab-akibat. Jangan membuat kesimpulan di luar bagian ini."
-                ),
-                input=chunk,
-                max_output_tokens=1800,
-            )
-            notes.append(response.output_text.strip())
+            partials.append(generate(
+                f"Ringkas bagian {index}/{len(chunks)} dari sebuah transkrip dalam 3-5 kalimat "
+                "teks biasa (tanpa Markdown). Pertahankan istilah, nama, dan angka penting. "
+                "Jangan menambahkan informasi yang tidak ada di bagian ini.",
+                chunk,
+                800,
+            ))
 
-        final_response = client.responses.create(
-            model=settings.openai_model,
-            instructions=SYSTEM_PROMPT + (
-                "\nGabungkan catatan dari beberapa bagian menjadi satu catatan kuliah "
-                "yang koheren. Hilangkan duplikasi, tetapi jangan menghilangkan materi penting."
+        summary = generate(
+            SYSTEM_PROMPT + (
+                "\nInput berikut adalah ringkasan dari beberapa bagian transkrip yang sama, "
+                "berurutan. Gabungkan menjadi satu ringkasan utuh tanpa duplikasi."
             ),
-            input="\n\n".join(notes),
-            max_output_tokens=4000,
+            "\n\n".join(partials),
+            1200,
         )
-        summary = final_response.output_text.strip()
 
     return {
         "summary": summary,
         "bullet_points": [],
         "word_count": word_count,
-        "provider": settings.openai_model,
+        "provider": f"{provider}:{model_name}",
     }

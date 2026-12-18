@@ -424,7 +424,7 @@
     <section class="hero">
       <div class="eyebrow">STUDY SMARTER · LEARN DEEPER</div>
       <h1>Turn every lecture into<br>knowledge that lasts.</h1>
-      <p>Ubah audio, video, atau penjelasan dosen secara langsung menjadi transkrip dan catatan kuliah terstruktur dengan bantuan AI.</p>
+      <p>Ubah audio, video, atau penjelasan dosen secara langsung menjadi transkrip dan ringkasan singkat dengan bantuan AI.</p>
     </section>
 
     <section class="workspace">
@@ -547,7 +547,7 @@
         <article class="card">
           <div class="card-head">
             <div>
-              <div class="card-title">AI lecture notes</div>
+              <div class="card-title">AI summary</div>
               <div class="card-desc">Ubah transkrip menjadi materi belajar yang terstruktur.</div>
             </div>
             <div class="step">04</div>
@@ -561,11 +561,11 @@
           </div>
 
           <div class="summary-actions">
-            <button class="btn btn-outline" id="copySummaryBtn" disabled>Copy notes</button>
-            <button class="btn btn-outline" id="downloadSummaryBtn" disabled>Download notes</button>
+            <button class="btn btn-outline" id="copySummaryBtn" disabled>Copy summary</button>
+            <button class="btn btn-outline" id="downloadSummaryBtn" disabled>Download summary</button>
           </div>
 
-          <div class="summary-info" id="summaryInfo">Catatan akan dibuat berdasarkan isi transkrip.</div>
+          <div class="summary-info" id="summaryInfo">Ringkasan akan dibuat berdasarkan isi transkrip.</div>
         </article>
       </div>
     </section>
@@ -1187,11 +1187,11 @@
         return alert("Belum ada transkrip untuk diringkas.");
       }
 
-      setBusy($("summarizeBtn"), true, "Generating notes...");
+      setBusy($("summarizeBtn"), true, "Generating summary...");
 
       summaryBox.className = "summary-placeholder";
       summaryBox.textContent =
-        "AI sedang membaca transkrip dan menyusun catatan kuliah...";
+        "AI sedang membaca transkrip dan membuat ringkasan...";
 
       try {
         const response = await fetch("/api/summarize", {
@@ -1220,7 +1220,7 @@
         $("summaryInfo").textContent =
           `${data.word_count || 0} kata · Provider: ${data.provider || "unknown"}`;
 
-        setStatus("AI lecture notes berhasil dibuat.", false);
+        setStatus("Ringkasan berhasil dibuat.", false);
 
       } catch (error) {
         summaryBox.className = "summary-placeholder";
@@ -1228,7 +1228,7 @@
           `Gagal membuat ringkasan: ${error.message}`;
 
         $("summaryInfo").textContent =
-          "Periksa koneksi API dan konfigurasi OPENAI_API_KEY.";
+          "Periksa koneksi internet dan konfigurasi GEMINI_API_KEY / OPENAI_API_KEY di .env (restart server setelah mengubahnya).";
 
       } finally {
         setBusy($("summarizeBtn"), false, "✧ Generate AI summary");
@@ -1243,7 +1243,7 @@
 
     $("copySummaryBtn").addEventListener("click", async () => {
       await navigator.clipboard.writeText(summaryText);
-      setStatus("Catatan berhasil disalin.", false);
+      setStatus("Ringkasan berhasil disalin.", false);
     });
 
     function downloadText(filename, text) {
@@ -1276,7 +1276,7 @@
     });
 
     $("downloadSummaryBtn").addEventListener("click", () => {
-      downloadText("lecture-notes.md", summaryText);
+      downloadText("summary.txt", summaryText);
     });
 
     $("clearTranscriptBtn").addEventListener("click", () => {
