@@ -30,6 +30,17 @@ class Settings:
     # Silero VAD (bawaan faster-whisper) di jalur real-time untuk menekan halusinasi saat hening.
     realtime_vad: bool = _env_bool("REALTIME_VAD", True)
 
+    # Two-pass: setelah rekaman live selesai, seluruh audionya ditranskripsi ulang
+    # dengan model yang lebih akurat (mode file: beam 3, VAD, konteks penuh).
+    refine_enabled: bool = _env_bool("REFINE_ENABLED", True)
+    refine_auto: bool = _env_bool("REFINE_AUTO", True)  # mulai otomatis setelah Stop
+    refine_model: str = os.getenv("REFINE_MODEL", "small")
+    # Daftar model yang boleh dipilih user (mencegah unduhan model sembarangan).
+    refine_models: tuple[str, ...] = tuple(
+        m.strip() for m in os.getenv("REFINE_MODELS", "small,large-v3-turbo").split(",") if m.strip()
+    )
+    refine_max_recordings: int = int(os.getenv("REFINE_MAX_RECORDINGS", "5"))
+
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "500"))
 
     openai_api_key: str | None = os.getenv("OPENAI_API_KEY") or None

@@ -5,7 +5,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from fastapi import APIRouter, File, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, File, Form, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,7 @@ from app.audio_utils import (
 )
 from app.config import settings
 from app.realtime import RealtimeEvent, RealtimeTranscriber
+from app.refine import refine_manager
 from app.summarizer import summarize_transcript
 from app.whisper_engine import whisper_engine
 
@@ -71,11 +72,16 @@ async def health_check():
             "partial_seconds": settings.realtime_partial_seconds,
             "vad": whisper_engine.realtime_vad,
         },
+        "refine": refine_manager.info(),
     }
 
 
 @router.post("/api/transcribe-file")
-async def transcribe_file(request: Request, file: UploadFile = File(...)):
+async def transcribe_file(
+    request: Request,
+    file: UploadFile = File(...),
+    model: str | None = Form(default=None, max_length=64),
+):
     max_bytes = settings.max_upload_mb * 1024 * 1024
     too_large = JSONResponse(
         {"error": f"File melebihi batas {settings.max_upload_mb} MB."},
@@ -105,17 +111,30 @@ async def transcribe_file(request: Request, file: UploadFile = File(...)):
                 status_code=400,
             )
 
-        result = await asyncio.to_thread(
-            whisper_engine.transcribe_sync,
-            audio,
-            False,
-            None,
-        )
+        # Upload tidak real-time, jadi pakai model akurat (two-pass) bila diaktifkan.
+        file_model = model or (settings.refine_model if refine_manager.enabled else None)
+        started = time.perf_counter()
+        if file_model and file_model != whisper_engine.model_name:
+            if not refine_manager.enabled or file_model not in settings.refine_models:
+                return JSONResponse(
+                    {"error": f"Model '{file_model}' tidak diizinkan."}, status_code=400
+                )
+            result = await asyncio.to_thread(refine_manager.transcribe_audio, audio, file_model)
+        else:
+            file_model = whisper_engine.model_name
+            result = await asyncio.to_thread(
+                whisper_engine.transcribe_sync,
+                audio,
+                False,
+                None,
+            )
         return {
             "filename": file.filename,
             "transcript": result["text"],
             "language": result["language"],
+            "model": file_model,
             "duration_seconds": round(audio.size / settings.sample_rate, 2),
+            "processing_seconds": round(time.perf_counter() - started, 2),
         }
     except MediaDecodeError as exc:
         # Kesalahan dari sisi file (rusak / format tidak didukung), bukan server.
@@ -165,6 +184,9 @@ async def websocket_realtime(websocket: WebSocket):
     # untuk menghitung latency server: kirim hasil - audio terakhirnya tiba.
     arrivals: deque[tuple[int, float]] = deque()
     received_samples = 0
+    # Two-pass: simpan audio sesi untuk ditranskripsi ulang setelah Stop.
+    recorder = refine_manager.new_recorder()
+    finished = False
 
     def arrival_time(sample_index: int) -> float:
         for end_sample, arrived_at in arrivals:
@@ -206,6 +228,8 @@ async def websocket_realtime(websocket: WebSocket):
                 break
 
             if message.get("bytes"):
+                if recorder is not None:
+                    recorder.write(message["bytes"])
                 incoming = pcm16_bytes_to_float32_audio(message["bytes"])
                 if incoming.size:
                     received_samples += incoming.size
@@ -218,7 +242,14 @@ async def websocket_realtime(websocket: WebSocket):
             elif message.get("text") == "EOF":
                 events = await asyncio.to_thread(session.finish)
                 await send_events(events)
-                await websocket.send_json({"type": "done"})
+
+                recording = refine_manager.register(recorder) if recorder is not None else None
+                finished = True
+                await websocket.send_json({
+                    "type": "done",
+                    "recording_id": recording.id if recording else None,
+                    "recording_seconds": round(recording.seconds, 2) if recording else 0,
+                })
                 break
 
     except WebSocketDisconnect:
@@ -229,7 +260,44 @@ async def websocket_realtime(websocket: WebSocket):
         except Exception:
             pass
     finally:
+        # Sesi yang terputus tanpa EOF tidak disimpan.
+        if recorder is not None and not finished:
+            recorder.discard()
         try:
             await websocket.close()
         except Exception:
             pass
+
+
+class RefineRequest(BaseModel):
+    recording_id: str = Field(min_length=1, max_length=64)
+    model: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/api/refine")
+async def start_refine(payload: RefineRequest):
+    if not refine_manager.enabled:
+        return JSONResponse({"error": "Two-pass dinonaktifkan (REFINE_ENABLED)."}, status_code=400)
+    try:
+        job = refine_manager.start(payload.recording_id, payload.model or settings.refine_model)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except KeyError as exc:
+        return JSONResponse({"error": exc.args[0]}, status_code=404)
+    return job.to_dict()
+
+
+@router.get("/api/refine/{job_id}")
+async def refine_status(job_id: str):
+    job = refine_manager.get(job_id)
+    if job is None:
+        return JSONResponse({"error": "Job tidak ditemukan."}, status_code=404)
+    return job.to_dict()
+
+
+@router.delete("/api/refine/{job_id}")
+async def cancel_refine(job_id: str):
+    job = refine_manager.cancel(job_id)
+    if job is None:
+        return JSONResponse({"error": "Job tidak ditemukan."}, status_code=404)
+    return job.to_dict()

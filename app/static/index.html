@@ -23,6 +23,7 @@
     }
 
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
 
     body {
       margin: 0;
@@ -259,6 +260,32 @@
     .metric-label { color: #b8c6dc; font-size: 10px; }
     .metric-value { font-size: 14px; font-weight: 750; margin-top: 3px; }
 
+    .refine-panel {
+      margin-top: 14px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      background: var(--surface-soft);
+    }
+
+    .refine-title { font-size: 13px; font-weight: 750; }
+    .refine-desc { color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.5; }
+    .refine-row { display: flex; gap: 8px; margin-top: 12px; }
+    .refine-row select {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 0 10px;
+      background: white;
+      font: inherit;
+      font-size: 12px;
+    }
+    .refine-progress { margin-top: 12px; }
+    .refine-bar { height: 6px; border-radius: 999px; background: #e5eaf2; overflow: hidden; }
+    .refine-bar-fill { height: 100%; width: 0; background: var(--primary); transition: width .3s; }
+    .refine-status { color: var(--muted); font-size: 11px; margin-top: 10px; line-height: 1.5; }
+
     .mic-actions { display: flex; gap: 9px; margin-top: 18px; }
     .mic-actions .btn { flex: 1; }
     .mic-panel .btn-primary { background: #21b99b; color: #092b2b; }
@@ -461,6 +488,25 @@
           </div>
 
           <button class="btn btn-outline btn-full" id="downloadLatencyBtn" disabled>Download latency log (.csv)</button>
+
+          <div class="refine-panel" id="refinePanel" hidden>
+            <div class="refine-head">
+              <div>
+                <div class="refine-title">Perbaiki transkrip (two-pass)</div>
+                <div class="refine-desc">Setelah Stop, seluruh rekaman ditranskripsi ulang dengan model yang lebih akurat.</div>
+              </div>
+            </div>
+            <div class="refine-row">
+              <select id="refineModel" aria-label="Model perbaikan"></select>
+              <button class="btn btn-soft" id="refineBtn" disabled>Perbaiki</button>
+              <button class="btn btn-outline" id="refineCancelBtn" hidden>Batal</button>
+            </div>
+            <div class="refine-progress" id="refineProgressWrap" hidden>
+              <div class="refine-bar"><div class="refine-bar-fill" id="refineBar"></div></div>
+            </div>
+            <div class="refine-status" id="refineStatus">Rekam dulu, lalu tekan Stop.</div>
+            <button class="btn btn-outline btn-full" id="refineUndoBtn" hidden>Kembalikan versi live</button>
+          </div>
 
           <div class="status-line">
             <span class="status-indicator" id="statusDot"></span>
@@ -668,6 +714,10 @@
       try {
         const form = new FormData();
         form.append("file", file);
+        // Upload tidak real-time: pakai model akurat yang dipilih di panel two-pass.
+        if (refineInfo.enabled && $("refineModel").value) {
+          form.append("model", $("refineModel").value);
+        }
 
         setStatus(`Mengirim ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)...`, true);
 
@@ -700,7 +750,11 @@
         $("transcriptLanguage").textContent =
           `Language: ${data.language || "—"}`;
 
-        setStatus("Transkripsi file berhasil.", false);
+        setStatus(
+          `Transkripsi file berhasil (model ${data.model}, ${data.processing_seconds} s ` +
+          `untuk ${data.duration_seconds} s audio).`,
+          false
+        );
 
       } catch (error) {
         setStatus(`Error: ${error.message}`, false);
@@ -897,6 +951,7 @@
 
       resetLatencyStats();
       partialShown = "";
+      onRecordingStarted();
 
       const protocol =
         location.protocol === "https:" ? "wss:" : "ws:";
@@ -971,6 +1026,7 @@
           updateWordCount();
           setStatus("Rekaman selesai. Transkrip siap diringkas.", false);
           resetMicUI();
+          onRecordingFinished(message);
         }
 
         else if (message.type === "error") {
@@ -1086,6 +1142,13 @@
     }
 
     $("startMicBtn").addEventListener("click", async () => {
+      if (refineJobId && !confirm(
+        "Perbaikan transkrip (two-pass) masih berjalan. Memulai rekaman baru akan " +
+        "membatalkannya dan transkrip tetap versi live. Lanjutkan?"
+      )) {
+        return;
+      }
+
       try {
         $("startMicBtn").disabled = true;
         setStatus("Menyiapkan mikrofon dan koneksi real-time...", true);
@@ -1227,12 +1290,206 @@
       setStatus("Transkrip dibersihkan.", false);
     });
 
+    // TWO-PASS REFINEMENT
+    // Pass 1 = teks live (model ringan). Pass 2 = seluruh rekaman ditranskripsi
+    // ulang di server dengan model lebih akurat, lalu menggantikan teks live.
+    let refineInfo = { enabled: false };
+    let sessionPrefix = "";      // isi transkrip sebelum rekaman dimulai
+    let liveTranscript = "";     // isi transkrip saat rekaman selesai (versi live)
+    let recordingId = null;
+    let refineJobId = null;
+    let refinePollTimer = null;
+    let refineSwap = null;       // { live, refined } untuk tombol kembalikan/pakai
+
+    function setRefineStatus(text, progress = null) {
+      $("refineStatus").textContent = text;
+      $("refineProgressWrap").hidden = progress === null;
+      if (progress !== null) $("refineBar").style.width = `${Math.round(progress * 100)}%`;
+    }
+
+    function setRefineRunning(running) {
+      $("refineBtn").disabled = running || !recordingId;
+      $("refineModel").disabled = running;
+      $("refineCancelBtn").hidden = !running;
+    }
+
+    function stopRefinePolling() {
+      if (refinePollTimer) window.clearTimeout(refinePollTimer);
+      refinePollTimer = null;
+    }
+
+    function onRecordingStarted() {
+      // Perbaikan yang masih berjalan dibatalkan: CPU dibutuhkan untuk live, dan
+      // hasilnya tidak boleh tertempel ke sesi rekaman yang baru.
+      if (refineJobId) {
+        fetch(`/api/refine/${refineJobId}`, { method: "DELETE" }).catch(() => {});
+        stopRefinePolling();
+        refineJobId = null;
+        setRefineStatus("Perbaikan sebelumnya dibatalkan karena rekaman baru dimulai.");
+      }
+      recordingId = null;
+      setRefineRunning(false);
+      sessionPrefix = transcriptBox.value;
+      refineSwap = null;
+      $("refineUndoBtn").hidden = true;
+    }
+
+    function onRecordingFinished(message) {
+      if (!refineInfo.enabled) return;
+      recordingId = message.recording_id || null;
+      liveTranscript = transcriptBox.value;
+
+      if (!recordingId) {
+        setRefineStatus("Tidak ada audio yang tersimpan untuk diperbaiki.");
+        setRefineRunning(false);
+        return;
+      }
+
+      setRefineStatus(`Rekaman ${message.recording_seconds} s tersimpan. Siap diperbaiki.`);
+      setRefineRunning(false);
+      if (refineInfo.auto && !refineJobId) startRefine();
+    }
+
+    async function startRefine() {
+      if (!recordingId) return;
+      stopRefinePolling();
+      setRefineRunning(true);
+      setRefineStatus("Mengirim permintaan perbaikan...", 0);
+
+      try {
+        const response = await fetch("/api/refine", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ recording_id: recordingId, model: $("refineModel").value })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+
+        refineJobId = data.job_id;
+        pollRefine();
+      } catch (error) {
+        refineJobId = null;
+        setRefineRunning(false);
+        setRefineStatus(`Gagal memulai perbaikan: ${error.message}`);
+      }
+    }
+
+    async function pollRefine() {
+      if (!refineJobId) return;
+      let job;
+      try {
+        const response = await fetch(`/api/refine/${refineJobId}`);
+        job = await response.json();
+        if (!response.ok) throw new Error(job.error || `HTTP ${response.status}`);
+      } catch (error) {
+        refineJobId = null;
+        setRefineRunning(false);
+        setRefineStatus(`Status perbaikan tidak tersedia: ${error.message}`);
+        return;
+      }
+
+      const elapsed = job.elapsed_seconds || 0;
+      if (job.status === "queued") {
+        setRefineStatus(`Menunggu antrian (${job.model})...`, 0);
+      } else if (job.status === "loading_model") {
+        setRefineStatus(
+          `Memuat model ${job.model}... (pemakaian pertama bisa lama karena model diunduh) · ${Math.round(elapsed)} s`, 0
+        );
+      } else if (job.status === "transcribing") {
+        const eta = job.progress > 0.05
+          ? ` · sisa ±${Math.round(elapsed / job.progress * (1 - job.progress))} s` : "";
+        setRefineStatus(
+          `Mentranskripsi ulang dengan ${job.model}: ${Math.round(job.progress * 100)}% ` +
+          `dari ${job.audio_seconds} s audio · ${Math.round(elapsed)} s${eta}`,
+          job.progress
+        );
+      } else {
+        refineJobId = null;
+        setRefineRunning(false);
+        if (job.status === "done") applyRefined(job);
+        else if (job.status === "cancelled") setRefineStatus("Perbaikan dibatalkan. Versi live dipertahankan.");
+        else setRefineStatus(`Perbaikan gagal: ${job.error || "unknown error"}`);
+        return;
+      }
+
+      refinePollTimer = window.setTimeout(pollRefine, 1000);
+    }
+
+    function applyRefined(job) {
+      const summary = `${job.model} · ${job.elapsed_seconds} s untuk ${job.audio_seconds} s audio (RTF ${job.rtf})`;
+      const refinedText = (job.text || "").trim();
+
+      if (!refinedText) {
+        setRefineStatus(`Model ${job.model} tidak menghasilkan teks. Versi live dipertahankan. (${summary})`);
+        return;
+      }
+
+      const refinedValue = sessionPrefix + (sessionPrefix ? " " : "") + refinedText;
+      const current = transcriptBox.value;
+
+      // Ganti otomatis hanya bila transkrip belum diubah sejak rekaman selesai.
+      if (current !== liveTranscript) {
+        const canReplaceTail = current.startsWith(sessionPrefix);
+        if (!canReplaceTail || !confirm(
+          "Transkrip sudah berubah sejak rekaman selesai. Ganti bagian rekaman terakhir " +
+          "dengan hasil perbaikan? Edit pada bagian itu akan hilang."
+        )) {
+          refineSwap = { live: current, refined: refinedValue };
+          setRefineStatus(`Hasil perbaikan siap tetapi belum diterapkan. (${summary})`);
+          $("refineUndoBtn").textContent = "Pakai hasil perbaikan";
+          $("refineUndoBtn").hidden = false;
+          return;
+        }
+      }
+
+      refineSwap = { live: current, refined: refinedValue };
+      transcriptBox.value = refinedValue;
+      partialShown = "";
+      updateWordCount();
+      $("refineUndoBtn").textContent = "Kembalikan versi live";
+      $("refineUndoBtn").hidden = false;
+      setRefineStatus(`Transkrip diperbarui dengan ${summary}.`, 1);
+      setStatus("Transkrip diperbaiki dengan model yang lebih akurat.", false);
+    }
+
+    $("refineBtn").addEventListener("click", startRefine);
+
+    $("refineCancelBtn").addEventListener("click", async () => {
+      if (!refineJobId) return;
+      try { await fetch(`/api/refine/${refineJobId}`, { method: "DELETE" }); } catch {}
+      setRefineStatus("Membatalkan...");
+    });
+
+    // Bandingkan versi live dan versi perbaikan (berguna saat user testing).
+    $("refineUndoBtn").addEventListener("click", () => {
+      if (!refineSwap) return;
+      const showingRefined = transcriptBox.value === refineSwap.refined;
+      transcriptBox.value = showingRefined ? refineSwap.live : refineSwap.refined;
+      $("refineUndoBtn").textContent = showingRefined ? "Pakai hasil perbaikan" : "Kembalikan versi live";
+      partialShown = "";
+      updateWordCount();
+    });
+
     // SERVER HEALTH
     fetch("/health")
       .then(response => response.json())
       .then(data => {
         $("healthText").textContent =
           `${data.model} · ${data.device} · ${data.compute_type}`;
+
+        if (data.refine && data.refine.enabled) {
+          refineInfo = data.refine;
+          const select = $("refineModel");
+          select.innerHTML = "";
+          for (const model of data.refine.models) {
+            const option = document.createElement("option");
+            option.value = model;
+            option.textContent = model;
+            option.selected = model === data.refine.default_model;
+            select.appendChild(option);
+          }
+          $("refinePanel").hidden = false;
+        }
       })
       .catch(() => {
         $("healthText").textContent = "Server status unavailable";

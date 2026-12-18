@@ -1,4 +1,6 @@
 import threading
+from typing import Callable
+
 import numpy as np
 from faster_whisper import WhisperModel
 
@@ -46,7 +48,11 @@ class FasterWhisperEngine:
         audio: np.ndarray,
         realtime: bool = False,
         initial_prompt: str | None = None,
+        on_progress: Callable[[float], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
     ) -> dict:
+        """on_progress(detik_audio_selesai) dipanggil per segmen; should_stop()
+        menghentikan inference di antara segmen (untuk pembatalan job)."""
         if self.model is None:
             raise RuntimeError("Model ASR belum dimuat.")
 
@@ -69,7 +75,14 @@ class FasterWhisperEngine:
         # faster-whisper returns a lazy generator. Iterating it performs inference.
         with self._lock:
             segments, info = self.model.transcribe(audio, **options)
-            text = " ".join(segment.text.strip() for segment in segments).strip()
+            parts = []
+            for segment in segments:
+                parts.append(segment.text.strip())
+                if on_progress:
+                    on_progress(float(segment.end))
+                if should_stop and should_stop():
+                    break
+            text = " ".join(parts).strip()
 
         return {
             "text": text,

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.refine import refine_manager
 from app.routes import router
 from app.whisper_engine import whisper_engine
 
@@ -15,6 +16,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 async def lifespan(app: FastAPI):
     whisper_engine.load()
     yield
+    refine_manager.shutdown()
     whisper_engine.unload()
 
 

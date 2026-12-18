@@ -339,6 +339,26 @@ The benchmark results will be saved automatically as:
 app/scripts/benchmark_result.json
 ```
 
+### Two-Pass Transcription
+
+Live transcription uses a light model (`ASR_MODEL=base`) so text appears while the user speaks. The live audio of each session is also saved to a temporary file. After **Stop**, the whole recording is transcribed again with a more accurate model (`REFINE_MODEL=small`) in file mode (beam 3, VAD, full context instead of 4-second windows), and the result replaces the live text. The UI shows progress, lets the user cancel or pick another model (`REFINE_MODELS`), and can switch between the live and refined versions.
+
+| Variable | Description | Default |
+|---|---|---|
+| `REFINE_ENABLED` | Enable two-pass refinement | `true` |
+| `REFINE_AUTO` | Start refinement automatically after Stop | `true` |
+| `REFINE_MODEL` | Default refinement model | `small` |
+| `REFINE_MODELS` | Models the user may choose (allow-list) | `small,large-v3-turbo` |
+| `REFINE_MAX_RECORDINGS` | Number of recent recordings kept for refinement | `5` |
+
+Refinement runs one job at a time on the same CPU, so it slows down a live session that starts meanwhile; starting a new recording cancels a running refinement. On a 4-core Ryzen 3 5300U, `small` took about 2.2× the audio duration and `large-v3-turbo` about 12×. Recordings are deleted when the server stops. The accuracy of the second pass equals file mode, so measure it with `benchmark_models.py --models small`.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/refine` | Start refinement `{recording_id, model}` |
+| GET | `/api/refine/{job_id}` | Job status, progress, and refined text |
+| DELETE | `/api/refine/{job_id}` | Cancel a job |
+
 ### Real-Time Pipeline Benchmark
 
 `benchmark_models.py` evaluates file mode (beam 3, whole file at once). To evaluate what users actually see during live transcription, use `benchmark_realtime.py`. It runs the same `RealtimeTranscriber` as `/ws/realtime` (4096-sample packets, windows, partial results, overlap removal) and reports WER, CER, substitutions/deletions/insertions, RTF, latency (mean/p50/p95) of final and partial results, and the most frequent errors.
